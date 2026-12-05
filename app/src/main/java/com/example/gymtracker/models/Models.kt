@@ -1,5 +1,14 @@
 package com.example.gymtracker.models
 
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.Locale
+
+private val formatoDataAllenamento = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ITALIAN)
+    .withResolverStyle(ResolverStyle.STRICT)
+
 object TipoSerie {
     const val NORMALE = "Normale"
     const val RISCALDAMENTO = "Riscaldamento"
@@ -158,8 +167,47 @@ data class AllenamentoCompletato(
     val data: String = "",
     val durataSecondi: Int = 0,
     val notaGeneraleSessione: String = "",
-    val dettagliEsercizi: List<EsercizioEseguitoLog> = emptyList()
+    val dettagliEsercizi: List<EsercizioEseguitoLog> = emptyList(),
+    val completatoAlle: Long = 0L
 )
+
+data class EsercizioAllenamentoStorico(
+    val allenamento: AllenamentoCompletato,
+    val esercizio: EsercizioEseguitoLog
+)
+
+fun AllenamentoCompletato.istanteOrdinamento(): Long {
+    if (completatoAlle > 0L) return completatoAlle
+    return runCatching {
+        LocalDate.parse(data, formatoDataAllenamento)
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }.getOrDefault(Long.MIN_VALUE)
+}
+
+fun ultimoEsercizioRegistrato(
+    esercizioId: String,
+    nomeEsercizio: String,
+    allenamenti: List<AllenamentoCompletato>
+): EsercizioAllenamentoStorico? {
+    val nomeNormalizzato = nomeEsercizio.trim().lowercase()
+    return allenamenti
+        .asSequence()
+        .flatMap { allenamento ->
+            allenamento.dettagliEsercizi.asSequence()
+                .filterNot { it.saltato }
+                .filter { esercizio ->
+                    (esercizioId.isNotBlank() && esercizio.idEsercizio == esercizioId) ||
+                        esercizio.nomeEsercizio.trim().lowercase() == nomeNormalizzato
+                }
+                .map { esercizio -> EsercizioAllenamentoStorico(allenamento, esercizio) }
+        }
+        .maxWithOrNull(
+            compareBy<EsercizioAllenamentoStorico> { it.allenamento.istanteOrdinamento() }
+                .thenBy { it.allenamento.id }
+        )
+}
 
 data class RichiestaAmicizia(
     val idUtente: String = "",

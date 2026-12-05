@@ -20,6 +20,8 @@ import com.example.gymtracker.models.EsercizioEseguitoLog
 import com.example.gymtracker.models.SchedaAllenamento
 import com.example.gymtracker.models.SerieLog
 import com.example.gymtracker.models.TipoSerie
+import com.example.gymtracker.models.ultimoEsercizioRegistrato
+import com.example.gymtracker.models.istanteOrdinamento
 import com.example.gymtracker.models.pesoMax
 import com.example.gymtracker.models.repsPerSerieEffettive
 import kotlinx.coroutines.delay
@@ -104,19 +106,14 @@ fun SchermataEsecuzioneAllenamento(
     var listaEserciziIncompletiNames by remember { mutableStateOf(listOf<String>()) }
 
     var storicoAllenamenti by remember { mutableStateOf(listOf<AllenamentoCompletato>()) }
-    val formatoDataStorico = remember {
-        SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN).apply { isLenient = false }
-    }
 
     LaunchedEffect(Unit) {
         FirebaseManager.ascoltaFeedAllenamenti { lista ->
             storicoAllenamenti = lista
                 .filter { it.nomeUtente.equals(nomeUtente, ignoreCase = true) }
                 .sortedWith(
-                    compareByDescending<AllenamentoCompletato> {
-                        runCatching { formatoDataStorico.parse(it.data)?.time }.getOrNull()
-                            ?: Long.MIN_VALUE
-                    }.thenByDescending { it.id }
+                    compareByDescending<AllenamentoCompletato> { it.istanteOrdinamento() }
+                        .thenByDescending { it.id }
                 )
         }
     }
@@ -256,16 +253,11 @@ fun SchermataEsecuzioneAllenamento(
                 val saltato = eserciziSaltatiState[index] ?: false
 
                 val ultimoLogEsercizio = remember(storicoAllenamenti, ex.idEsercizio, ex.nomeEsercizio) {
-                    storicoAllenamenti.firstNotNullOfOrNull { allenamento ->
-                        val esercizioConId = ex.idEsercizio.takeIf { it.isNotBlank() }?.let { id ->
-                            allenamento.dettagliEsercizi.lastOrNull { it.idEsercizio == id }
-                        }
-                        val esercizio = esercizioConId ?: allenamento.dettagliEsercizi.lastOrNull {
-                            it.idEsercizio.isBlank() &&
-                                it.nomeEsercizio.equals(ex.nomeEsercizio, ignoreCase = true)
-                        }
-                        esercizio?.takeUnless { it.saltato }
-                    }
+                    ultimoEsercizioRegistrato(
+                        ex.idEsercizio,
+                        ex.nomeEsercizio,
+                        storicoAllenamenti
+                    )
                 }
 
                 Card(
@@ -299,15 +291,18 @@ fun SchermataEsecuzioneAllenamento(
 
                         if (ultimoLogEsercizio != null) {
                             Text(
-                                text = "📊 Ultima volta svolto: ${ultimoLogEsercizio.pesoMax()} kg × ${ultimoLogEsercizio.repsEseguite} reps (${ultimoLogEsercizio.serieEseguite} serie)",
+                                text = "📊 Ultima volta svolto (${ultimoLogEsercizio.allenamento.data}): " +
+                                    "${ultimoLogEsercizio.esercizio.pesoMax()} kg × " +
+                                    "${ultimoLogEsercizio.esercizio.repsEseguite} reps " +
+                                    "(${ultimoLogEsercizio.esercizio.serieEseguite} serie)",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
-                            if (ultimoLogEsercizio.noteEsercizio.isNotBlank()) {
+                            if (ultimoLogEsercizio.esercizio.noteEsercizio.isNotBlank()) {
                                 Text(
-                                    text = "📝 Note precedenti: ${ultimoLogEsercizio.noteEsercizio}",
+                                    text = "📝 Note precedenti: ${ultimoLogEsercizio.esercizio.noteEsercizio}",
                                     fontSize = 11.sp,
                                     color = Color(0xFFFFD54F)
                                 )
@@ -437,7 +432,8 @@ fun SchermataEsecuzioneAllenamento(
                         titoloScheda = "${scheda.titoloScheda} ($cronoFormattato)",
                         data = dataOggi,
                         notaGeneraleSessione = notaGeneraleAllenamento.trim(),
-                        dettagliEsercizi = listaEseguiti
+                        dettagliEsercizi = listaEseguiti,
+                        completatoAlle = System.currentTimeMillis()
                     )
 
                     FirebaseManager.salvaAllenamentoEseguito(logFinale)

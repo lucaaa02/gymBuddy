@@ -31,6 +31,8 @@ import com.example.gymtracker.models.SchedaAllenamento
 import com.example.gymtracker.models.SerieLog
 import com.example.gymtracker.models.TipoSerie
 import com.example.gymtracker.models.getSerieEffettive
+import com.example.gymtracker.models.EsercizioAllenamentoStorico
+import com.example.gymtracker.models.ultimoEsercizioRegistrato
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -72,7 +74,7 @@ fun SchermataEsecuzioneAllenamento(
         mutableStateMapOf<String, String>().apply { putAll(ripetizioniDigitateIniziali) }
     }
 
-    var ultimiLogMap by remember { mutableStateOf<Map<String, EsercizioEseguitoLog>>(emptyMap()) }
+    var ultimiLogMap by remember { mutableStateOf<Map<String, EsercizioAllenamentoStorico>>(emptyMap()) }
     var serieInizializzateDaStorico by remember(scheda.idScheda) { mutableStateOf(riprendeBozza) }
 
     var mostraCustomTimerDialog by remember { mutableStateOf(false) }
@@ -88,23 +90,23 @@ fun SchermataEsecuzioneAllenamento(
         onMinimizza()
     }
 
-    LaunchedEffect(nomeUtente) {
+    LaunchedEffect(nomeUtente, scheda.idScheda, scheda.esercizi) {
         FirebaseManager.ascoltaFeedAllenamenti { tuttiGliAllenamenti ->
-            val mappaRisultati = mutableMapOf<String, EsercizioEseguitoLog>()
-            val iMieiAllenamenti = tuttiGliAllenamenti.filter { 
-                it.nomeUtente.equals(nomeUtente, ignoreCase = true) 
+            val allenamentiUtente = tuttiGliAllenamenti.filter {
+                it.nomeUtente.equals(nomeUtente, ignoreCase = true)
             }
+            val mappaRisultati = mutableMapOf<String, EsercizioAllenamentoStorico>()
 
-            for (ex in scheda.esercizi) {
-                for (allenamento in iMieiAllenamenti) {
-                    val trovato = allenamento.dettagliEsercizi.firstOrNull { 
-                        it.nomeEsercizio.equals(ex.nomeEsercizio, ignoreCase = true) && !it.saltato 
-                    }
-                    if (trovato != null) {
-                        mappaRisultati[ex.nomeEsercizio.lowercase()] = trovato
-                        break
-                    }
-                }
+            scheda.esercizi.forEach { esercizioScheda ->
+                val chiaveEsercizio = esercizioScheda.idEsercizio
+                    .takeIf { it.isNotBlank() }
+                    ?: esercizioScheda.nomeEsercizio.lowercase()
+                val ultimoEsercizioSvolto = ultimoEsercizioRegistrato(
+                    esercizioId = esercizioScheda.idEsercizio,
+                    nomeEsercizio = esercizioScheda.nomeEsercizio,
+                    allenamenti = allenamentiUtente
+                )
+                ultimoEsercizioSvolto?.let { mappaRisultati[chiaveEsercizio] = it }
             }
             ultimiLogMap = mappaRisultati
         }
@@ -118,7 +120,13 @@ fun SchermataEsecuzioneAllenamento(
         if (!serieInizializzateDaStorico && ultimiLogMap.isNotEmpty()) {
             dettagliList.indices.forEach { index ->
                 val item = dettagliList[index]
-                val seriePrecedenti = ultimiLogMap[item.nomeEsercizio.lowercase()]?.getSerieEffettive().orEmpty()
+                val chiaveEsercizio = item.idEsercizio
+                    .takeIf { it.isNotBlank() }
+                    ?: item.nomeEsercizio.lowercase()
+                val seriePrecedenti = ultimiLogMap[chiaveEsercizio]
+                    ?.esercizio
+                    ?.getSerieEffettive()
+                    .orEmpty()
                 if (seriePrecedenti.isNotEmpty()) {
                     val serieAttuali = item.getSerieEffettive()
                     val numeroSerie = maxOf(serieAttuali.size, seriePrecedenti.size)
@@ -302,7 +310,11 @@ fun SchermataEsecuzioneAllenamento(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             itemsIndexed(dettagliList) { index, item ->
-                val ultimoLog = ultimiLogMap[item.nomeEsercizio.lowercase()]
+                val chiaveEsercizio = item.idEsercizio
+                    .takeIf { it.isNotBlank() }
+                    ?: item.nomeEsercizio.lowercase()
+                val ultimoLogStorico = ultimiLogMap[chiaveEsercizio]
+                val ultimoLog = ultimoLogStorico?.esercizio
 
                 Surface(
                     modifier = Modifier
@@ -352,6 +364,12 @@ fun SchermataEsecuzioneAllenamento(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Data: ${ultimoLogStorico.allenamento.data} · " +
+                                            ultimoLogStorico.allenamento.titoloScheda,
+                                        fontSize = 10.sp,
+                                        color = Color.Gray
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(
@@ -738,7 +756,8 @@ fun SchermataEsecuzioneAllenamento(
                     titoloScheda = scheda.titoloScheda,
                     data = dataSelezionataStr,
                     durataSecondi = secondiTrascorsi,
-                    dettagliEsercizi = listaFinale
+                    dettagliEsercizi = listaFinale,
+                    completatoAlle = System.currentTimeMillis()
                 )
                 FirebaseManager.salvaAllenamentoEseguito(allenamentoCompletato)
                 onTerminato()
