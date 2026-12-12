@@ -14,10 +14,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gymtracker.data.FirebaseManager
 import com.example.gymtracker.models.EsercizioCatalogo
+import com.example.gymtracker.models.SchedaAllenamento
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TabDatabaseEsercizi() {
+fun TabDatabaseEsercizi(isAdmin: Boolean = false) {
     var catalogo by remember { mutableStateOf(listOf<EsercizioCatalogo>()) }
     var nomeEsercizio by remember { mutableStateOf("") }
     val gruppiSelezionati = remember { mutableStateListOf("Petto") }
@@ -26,6 +27,10 @@ fun TabDatabaseEsercizi() {
     var esercizioInModifica by remember { mutableStateOf<EsercizioCatalogo?>(null) }
     var editNome by remember { mutableStateOf("") }
     val editGruppi = remember { mutableStateListOf<String>() }
+    var esercizioDaEliminare by remember { mutableStateOf<EsercizioCatalogo?>(null) }
+    var schedeCheLoUsano by remember { mutableStateOf<List<SchedaAllenamento>?>(null) }
+    var eliminazioneInCorso by remember { mutableStateOf(false) }
+    var erroreEliminazione by remember { mutableStateOf(false) }
 
     // Elenco completo con Gambe, Quadricipiti, Femorali e Polpacci
     val listaGruppi = listOf("Petto", "Dorso", "Gambe", "Quadricipiti", "Femorali", "Polpacci", "Spalle", "Bicipiti", "Tricipiti", "Addome", "Multiarticolari", "Altro")
@@ -165,9 +170,60 @@ fun TabDatabaseEsercizi() {
                     }) {
                         Text("✏️", fontSize = 16.sp)
                     }
+                    if (isAdmin) {
+                        IconButton(onClick = {
+                            esercizioDaEliminare = ex
+                            schedeCheLoUsano = null
+                            erroreEliminazione = false
+                            FirebaseManager.caricaSchedeConEsercizio(ex) { schedeCheLoUsano = it }
+                        }) {
+                            Text("🗑️", fontSize = 16.sp)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (esercizioDaEliminare != null) {
+        val esercizio = esercizioDaEliminare!!
+        AlertDialog(
+            onDismissRequest = { if (!eliminazioneInCorso) esercizioDaEliminare = null },
+            title = { Text("Eliminare ${esercizio.nome}?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    when {
+                        schedeCheLoUsano == null -> Text("Controllo le schede che utilizzano questo esercizio…")
+                        schedeCheLoUsano!!.isEmpty() -> Text("Questo esercizio non risulta presente in alcuna scheda.")
+                        else -> {
+                            Text("L’esercizio è presente in queste schede:")
+                            Spacer(Modifier.height(8.dp))
+                            schedeCheLoUsano!!.forEach { scheda ->
+                                Text("• ${scheda.titoloScheda} — ${scheda.nomeUtente}", fontSize = 13.sp)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Le schede resteranno salvate, ma questo esercizio verrà rimosso dal pool.", fontSize = 12.sp, color = Color.Gray)
+                        }
+                    }
+                    if (erroreEliminazione) Text("Eliminazione non riuscita. Riprova.", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = schedeCheLoUsano != null && !eliminazioneInCorso,
+                    onClick = {
+                        eliminazioneInCorso = true
+                        FirebaseManager.eliminaEsercizioCatalogo(esercizio.id) { riuscita ->
+                            eliminazioneInCorso = false
+                            if (riuscita) esercizioDaEliminare = null else erroreEliminazione = true
+                        }
+                    }
+                ) { Text(if (eliminazioneInCorso) "Elimino…" else "ELIMINA DAL POOL") }
+            },
+            dismissButton = {
+                TextButton(onClick = { esercizioDaEliminare = null }, enabled = !eliminazioneInCorso) { Text("Annulla") }
+            }
+        )
     }
 
     if (esercizioInModifica != null) {

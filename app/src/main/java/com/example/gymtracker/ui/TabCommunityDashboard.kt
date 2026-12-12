@@ -150,17 +150,17 @@ fun TabCommunityDashboard(nomeUtenteLoggato: String) {
                                         (esercizio.id.isNotBlank() && dettaglio.idEsercizio == esercizio.id))
                             }
                             .mapNotNull { dettaglio ->
-                                val serie = dettaglio.getSerieEffettive()
-                                val pesoMax = dettaglio.pesoMax()
-                                if (pesoMax <= 0) return@mapNotNull null
-                                val repsAlPesoMax = serie.filter { it.pesoKg == pesoMax }.maxOfOrNull { it.reps }
-                                    ?: dettaglio.repsEseguite
+                                val serieNormali = dettaglio.getSerieEffettive()
+                                    .filter { it.tipo == TipoSerie.NORMALE && it.reps > 0 }
+                                val pesoMinimo = serieNormali.minOfOrNull { it.pesoKg } ?: return@mapNotNull null
+                                if (pesoMinimo <= 0) return@mapNotNull null
+                                val repsMinime = serieNormali.minOfOrNull { it.reps } ?: return@mapNotNull null
                                 PrestazioneEsercizioMese(
                                     nomeUtente = log.nomeUtente,
-                                    serie = serie.count { it.tipo == TipoSerie.NORMALE },
-                                    reps = repsAlPesoMax,
+                                    serie = serieNormali.size,
+                                    reps = repsMinime,
                                     data = log.data
-                                ) to pesoMax
+                                ) to pesoMinimo
                             }
                     }
 

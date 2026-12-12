@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -41,6 +43,7 @@ import java.util.UUID
 fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
     val context = LocalContext.current
     val bozzaIniziale = remember(nomeUtente) { WorkoutDraftStore.carica(context, nomeUtente) }
+    var riprendeBozzaAttiva by remember(nomeUtente) { mutableStateOf(bozzaIniziale != null) }
     var selectedScreen by remember { mutableStateOf(0) }
     var schedaInModifica by remember { mutableStateOf<SchedaAllenamento?>(null) }
     var mostraAiuto by remember { mutableStateOf(false) }
@@ -107,31 +110,26 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
             "Esamina volume giornaliero e distribuzione per distretto muscolare.",
             "Consulta i migliori carichi; tocca un esercizio per aprirne il grafico dei progressi."
         )
-        selectedScreen == 4 -> "Analisi Esercizi" to listOf(
-            "Seleziona un esercizio per confrontare le prestazioni registrate dagli utenti.",
-            "Le sessioni sono ordinate dalla più recente; carichi, serie e stato dell’esercizio aiutano il confronto.",
-            "I dati dipendono dagli allenamenti salvati e condivisi."
-        )
-        selectedScreen == 5 -> "Community & Presenze" to listOf(
+        selectedScreen == 4 -> "Community & Presenze" to listOf(
             "La mappa mostra le presenze del gruppo nel mese selezionato; cambia mese con Prec. e Succ.",
             "La classifica riassume sessioni e volume mensile degli utenti.",
             "Consulta anche i record per esercizio riferiti al mese visualizzato."
         )
-        selectedScreen == 6 -> "Feed Amici" to listOf(
+        selectedScreen == 5 -> "Feed Amici" to listOf(
             "All’apertura vedi gli allenamenti degli ultimi 7 giorni; usa il filtro per consultare quelli precedenti.",
             "Tocca una sessione per vedere esercizi, serie, carichi e note.",
             "Puoi modificare o eliminare solo i tuoi allenamenti."
         )
-        selectedScreen == 7 -> "Amici" to listOf(
+        selectedScreen == 6 -> "Amici" to listOf(
             "Cerca una persona tramite nickname e inviale una richiesta di amicizia.",
             "Accetta o rifiuta le richieste ricevute; consulta l’elenco degli amici.",
             "La visibilità dei tuoi allenamenti nel Feed dipende dalle impostazioni di condivisione."
         )
-        selectedScreen == 8 && eAdmin -> "Gestione Admin" to listOf(
+        selectedScreen == 7 && eAdmin -> "Gestione Admin" to listOf(
             "Cerca gli utenti registrati e consulta il numero di allenamenti associati.",
             "L’eliminazione di un utente richiede conferma e password admin; rimuove i relativi dati."
         )
-        selectedScreen == 9 && eAdmin -> "Peso corporeo" to listOf(
+        selectedScreen == 8 && eAdmin -> "Peso corporeo" to listOf(
             "Il pulsante + apre l’inserimento: scegli la data dal calendario e registra peso e dati nutrizionali.",
             "La schermata iniziale riassume la settimana e mostra il grafico del peso del mese corrente.",
             "Nel confronto scegli due settimane: confronta peso medio, calorie, bilancio, proteine e variazione attesa.",
@@ -235,6 +233,15 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
                 if (rimanenti <= 0) {
                     secondiRimanentiTimer = 0
                     timerRecuperoAttivo = false
+                    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    if (vibrator?.hasVibrator() == true) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vibrator.vibrate(VibrationEffect.createOneShot(1_000L, VibrationEffect.DEFAULT_AMPLITUDE))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vibrator.vibrate(1_000L)
+                        }
+                    }
                 } else {
                     secondiRimanentiTimer = rimanenti.toInt()
                 }
@@ -249,7 +256,6 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
             Pair("Le Mie Schede 📋", "Crea o modifica le tue schede"),
             Pair("Pool Esercizi ➕", "Database condiviso degli esercizi"),
             Pair("Resoconto Personale 📅", "Record, carichi e volume della settimana"),
-            Pair("Analisi Esercizi 📊", "Filtra e controlli i pesi degli utenti"),
             Pair("Community & Presenze 🏆", "Classifica e calendario presenze"),
             Pair("Feed Amici 🔥", "Guarda gli allenamenti del gruppo"),
             Pair("Amici 🤝", "Cerca utenti e gestisci le richieste")
@@ -431,7 +437,7 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
                             onDataAllenamentoCambiata = { dataAllenamento = it },
                             pesiDigitatiIniziali = pesiDigitatiBozza,
                             ripetizioniDigitateIniziali = ripetizioniDigitateBozza,
-                            riprendeBozza = bozzaIniziale != null,
+                            riprendeBozza = riprendeBozzaAttiva,
                             onInputParzialiCambiati = { pesi, ripetizioni ->
                                 pesiDigitatiBozza = pesi
                                 ripetizioniDigitateBozza = ripetizioni
@@ -479,6 +485,7 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
                             0 -> TabAllenatiOra(
                                 nomeUtente = nomeUtente,
                                 onAvviaAllenamento = { nuovaScheda ->
+                                    riprendeBozzaAttiva = false
                                     allenamentoInCorso = nuovaScheda
                                     idAllenamentoInCorso = UUID.randomUUID().toString()
                                     dataAllenamento = SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN).format(Date())
@@ -523,14 +530,13 @@ fun MainDashboard(nomeUtente: String, onLogout: () -> Unit) {
                                 schedaDaModificare = schedaInModifica,
                                 onModificaCompletata = { schedaInModifica = null }
                             )
-                            2 -> TabDatabaseEsercizi()
+                            2 -> TabDatabaseEsercizi(isAdmin = eAdmin)
                             3 -> TabResocontoSettimanale(nomeUtente)
-                            4 -> TabStatisticheEsercizi(nomeUtente)
-                            5 -> TabCommunityDashboard(nomeUtente)
-                            6 -> TabFeedAmici(nomeUtente)
-                            7 -> TabAmici(nomeUtente)
-                            8 -> TabGestioneAdmin()
-                            9 -> if (eAdmin) TabPesoAdmin() else Unit
+                            4 -> TabCommunityDashboard(nomeUtente)
+                            5 -> TabFeedAmici(nomeUtente)
+                            6 -> TabAmici(nomeUtente)
+                            7 -> TabGestioneAdmin()
+                            8 -> if (eAdmin) TabPesoAdmin() else Unit
                         }
                     }
 

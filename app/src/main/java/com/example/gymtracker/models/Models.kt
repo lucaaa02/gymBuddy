@@ -186,6 +186,13 @@ fun AllenamentoCompletato.istanteOrdinamento(): Long {
     }.getOrDefault(Long.MIN_VALUE)
 }
 
+private fun AllenamentoCompletato.istanteDataAllenamento(): Long? = runCatching {
+    LocalDate.parse(data, formatoDataAllenamento)
+        .atStartOfDay(ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+}.getOrNull()
+
 fun ultimoEsercizioRegistrato(
     esercizioId: String,
     nomeEsercizio: String,
@@ -204,7 +211,10 @@ fun ultimoEsercizioRegistrato(
                 .map { esercizio -> EsercizioAllenamentoStorico(allenamento, esercizio) }
         }
         .maxWithOrNull(
-            compareBy<EsercizioAllenamentoStorico> { it.allenamento.istanteOrdinamento() }
+            compareBy<EsercizioAllenamentoStorico> {
+                it.allenamento.istanteDataAllenamento() ?: it.allenamento.completatoAlle
+            }
+                .thenBy { it.allenamento.completatoAlle }
                 .thenBy { it.allenamento.id }
         )
 }

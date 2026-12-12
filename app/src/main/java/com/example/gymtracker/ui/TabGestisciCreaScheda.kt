@@ -36,6 +36,11 @@ fun TabGestisciCreaSchedaSemplice(
 
     var idSchedaInModifica by remember { mutableStateOf("") }
     var mostraSelettoreEsercizi by remember { mutableStateOf(false) }
+    var ricercaEsercizio by remember { mutableStateOf("") }
+    var esercizioSelezionato by remember { mutableStateOf<EsercizioCatalogo?>(null) }
+    var serieNuovoEsercizio by remember { mutableStateOf("3") }
+    var repsNuovoEsercizio by remember { mutableStateOf("10") }
+    var noteNuovoEsercizio by remember { mutableStateOf("") }
 
     LaunchedEffect(nomeUtente) {
         FirebaseManager.ascoltaMieSchede(nomeUtente) { mieSchede = it }
@@ -77,7 +82,14 @@ fun TabGestisciCreaSchedaSemplice(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Button(
-                    onClick = { mostraSelettoreEsercizi = true },
+                    onClick = {
+                        ricercaEsercizio = ""
+                        esercizioSelezionato = null
+                        serieNuovoEsercizio = "3"
+                        repsNuovoEsercizio = "10"
+                        noteNuovoEsercizio = ""
+                        mostraSelettoreEsercizi = true
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                 ) {
@@ -184,71 +196,89 @@ fun TabGestisciCreaSchedaSemplice(
         }
     }
 
-    val catalogoRaggruppato = remember(catalogoEsercizi) {
-        catalogoEsercizi
-            .sortedWith(
-                compareBy<EsercizioCatalogo> { ex ->
-                    ex.gruppoMuscolare.split(",").firstOrNull()?.trim()?.lowercase() ?: ""
-                }.thenBy { ex ->
-                    ex.gruppoMuscolare.lowercase()
-                }.thenBy { ex ->
-                    ex.nome.lowercase()
-                }
-            )
-            .groupBy { ex ->
-                ex.gruppoMuscolare.split(",").firstOrNull()?.trim()?.ifBlank { "Altro" } ?: "Altro"
-            }
-    }
-
     if (mostraSelettoreEsercizi) {
         AlertDialog(
-            onDismissRequest = { mostraSelettoreEsercizi = false },
-            title = { Text("Seleziona Esercizio 🏋️‍♂️") },
+            onDismissRequest = { mostraSelettoreEsercizi = false; esercizioSelezionato = null },
+            title = { Text(if (esercizioSelezionato == null) "1 · Cerca esercizio" else "2 · Imposta esercizio") },
             text = {
-                LazyColumn(modifier = Modifier.height(320.dp)) {
-                    catalogoRaggruppato.forEach { (gruppo, esercizi) ->
-                        item {
-                            Text(
-                                text = "── $gruppo ──",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
-                            )
-                        }
-                        items(esercizi) { ex ->
-                            TextButton(
-                                onClick = {
-                                    listaEserciziScheda.add(
-                                        EsercizioInScheda(
-                                            idEsercizio = ex.id,
-                                            nomeEsercizio = ex.nome,
-                                            serieTarget = 3,
-                                            repsTarget = 10,
-                                            note = ""
-                                        )
-                                    )
-                                    mostraSelettoreEsercizi = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(ex.nome, color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text(ex.gruppoMuscolare, color = Color.Gray, fontSize = 11.sp)
+                Column {
+                    if (esercizioSelezionato == null) {
+                        OutlinedTextField(
+                            value = ricercaEsercizio,
+                            onValueChange = { ricercaEsercizio = it },
+                            label = { Text("Cerca per nome") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyColumn(modifier = Modifier.height(260.dp)) {
+                            items(catalogoEsercizi.filter { it.nome.contains(ricercaEsercizio.trim(), true) }
+                                .sortedBy { it.nome.lowercase() }, key = { it.id }) { ex ->
+                                TextButton(onClick = { esercizioSelezionato = ex }, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(ex.nome, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(ex.gruppoMuscolare, color = Color.Gray, fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        Text(esercizioSelezionato!!.nome, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("Personalizza serie e ripetizioni, poi aggiungi eventuali note.", fontSize = 12.sp, color = Color.Gray)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = serieNuovoEsercizio,
+                                onValueChange = { serieNuovoEsercizio = it.filter(Char::isDigit) },
+                                label = { Text("Serie") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = repsNuovoEsercizio,
+                                onValueChange = { repsNuovoEsercizio = it.filter(Char::isDigit) },
+                                label = { Text("Ripetizioni") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = noteNuovoEsercizio,
+                            onValueChange = { noteNuovoEsercizio = it },
+                            label = { Text("Note (facoltative)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                if (esercizioSelezionato != null) {
+                    Button(
+                        enabled = (serieNuovoEsercizio.toIntOrNull() ?: 0) > 0 && (repsNuovoEsercizio.toIntOrNull() ?: 0) > 0,
+                        onClick = {
+                            val ex = esercizioSelezionato!!
+                            listaEserciziScheda.add(
+                                EsercizioInScheda(
+                                    idEsercizio = ex.id,
+                                    nomeEsercizio = ex.nome,
+                                    serieTarget = serieNuovoEsercizio.toInt(),
+                                    repsTarget = repsNuovoEsercizio.toInt(),
+                                    note = noteNuovoEsercizio.trim()
+                                )
+                            )
+                            mostraSelettoreEsercizi = false
+                            esercizioSelezionato = null
+                        }
+                    ) { Text("AGGIUNGI ALLA SCHEDA") }
+                }
+            },
             dismissButton = {
-                TextButton(onClick = { mostraSelettoreEsercizi = false }) {
-                    Text("Chiudi", color = Color.White)
+                TextButton(onClick = {
+                    if (esercizioSelezionato != null) esercizioSelezionato = null
+                    else mostraSelettoreEsercizi = false
+                }) {
+                    Text(if (esercizioSelezionato != null) "Indietro" else "Chiudi", color = Color.White)
                 }
             },
             containerColor = Color(0xFF1E1E1E),

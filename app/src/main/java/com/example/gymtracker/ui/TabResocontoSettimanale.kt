@@ -147,6 +147,37 @@ fun TabResocontoSettimanale(nomeUtenteLoggato: String) {
         log.dettagliEsercizi.filter { !it.saltato }.sumOf { it.tonnellaggioTotale() }
     }
 
+    val ripetizioniValideSettimana = allenamentiSettimana.sumOf { log ->
+        log.dettagliEsercizi.filter { !it.saltato }.sumOf { esercizio ->
+            esercizio.getSerieEffettive().filter { it.reps > 0 }.sumOf { it.reps }
+        }
+    }
+    val volumeDaSerieSettimana = allenamentiSettimana.sumOf { log ->
+        log.dettagliEsercizi.filter { !it.saltato }.sumOf { esercizio ->
+            esercizio.getSerieEffettive().filter { it.reps > 0 }.sumOf { it.pesoKg * it.reps }
+        }
+    }
+    val pesoMedioPerRipetizione = if (ripetizioniValideSettimana > 0) {
+        volumeDaSerieSettimana / ripetizioniValideSettimana
+    } else 0.0
+    val ripetizioniValideSettimanaPrec = allenamentiSettimanaPrec.sumOf { log ->
+        log.dettagliEsercizi.filter { !it.saltato }.sumOf { esercizio ->
+            esercizio.getSerieEffettive().filter { it.reps > 0 }.sumOf { it.reps }
+        }
+    }
+    val differenzaRipetizioniSettimanale = ripetizioniValideSettimana - ripetizioniValideSettimanaPrec
+    val volumeDaSerieSettimanaPrec = allenamentiSettimanaPrec.sumOf { log ->
+        log.dettagliEsercizi.filter { !it.saltato }.sumOf { esercizio ->
+            esercizio.getSerieEffettive().filter { it.reps > 0 }.sumOf { it.pesoKg * it.reps }
+        }
+    }
+    val pesoMedioPerRipetizionePrec = if (ripetizioniValideSettimanaPrec > 0) {
+        volumeDaSerieSettimanaPrec / ripetizioniValideSettimanaPrec
+    } else 0.0
+    val diffPesoMedioPercentuale = if (pesoMedioPerRipetizionePrec > 0.0) {
+        ((pesoMedioPerRipetizione - pesoMedioPerRipetizionePrec) / pesoMedioPerRipetizionePrec) * 100.0
+    } else null
+
     val diffTonnellaggioPercentuale = if (tonnellaggioPrec == 0.0) 0.0 else ((tonnellaggioTotale - tonnellaggioPrec) / tonnellaggioPrec) * 100.0
 
     val volumiGiornalieri = remember(allenamentiSettimana, inizoSettimanaDate) {
@@ -179,16 +210,13 @@ fun TabResocontoSettimanale(nomeUtenteLoggato: String) {
                             (dettaglio.nomeEsercizio.equals(esercizio.nome, ignoreCase = true) ||
                                 (esercizio.id.isNotBlank() && dettaglio.idEsercizio == esercizio.id))
                     }
-                    .mapNotNull { dettaglio ->
+                    .mapNotNull dettaglioMapNotNull@ { dettaglio ->
                         val serieEff = dettaglio.getSerieEffettive()
-                        val peso = dettaglio.pesoMax()
-                        val repsAlPesoMax = serieEff.filter { it.pesoKg == peso }.maxOfOrNull { it.reps }
-                            ?: dettaglio.repsEseguite
-                        if (peso <= 0.0 && repsAlPesoMax <= 0) null
-                        else {
-                            val serieNormali = serieEff.filter { it.tipo == TipoSerie.NORMALE }
-                            Pair(Triple(peso, repsAlPesoMax, serieNormali.size), log.data)
-                        }
+                        val serieNormali = serieEff.filter { it.tipo == TipoSerie.NORMALE && it.reps > 0 }
+                        val pesoMinimo = serieNormali.minOfOrNull { it.pesoKg } ?: return@dettaglioMapNotNull null
+                        val repsMinime = serieNormali.minOfOrNull { it.reps } ?: return@dettaglioMapNotNull null
+                        if (pesoMinimo <= 0.0) null
+                        else Pair(Triple(pesoMinimo, repsMinime, serieNormali.size), log.data)
                     }
             }
             val pesoRecord = prestazioni.maxOfOrNull { it.first.first }
@@ -335,6 +363,55 @@ fun TabResocontoSettimanale(nomeUtenteLoggato: String) {
                             text = "$segnoTonn${String.format("%.1f", diffTonnellaggioPercentuale)}% vs prec.",
                             fontSize = 10.sp,
                             color = if (diffTonnellaggioPercentuale >= 0) Color(0xFF4CAF50) else Color(0xFFF44336),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Peso medio / ripetizione", fontSize = 11.sp, color = Color.Gray)
+                        Text(
+                            if (ripetizioniValideSettimana > 0) "${String.format(Locale.ITALIAN, "%.2f", pesoMedioPerRipetizione)} kg" else "—",
+                            fontSize = 20.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = diffPesoMedioPercentuale?.let {
+                                val segno = if (it >= 0) "+" else ""
+                                "$segno${String.format(Locale.ITALIAN, "%.1f", it)}% vs prec."
+                            } ?: if (ripetizioniValideSettimana > 0) "Nuovo · nessun dato prec." else "Nessuna ripetizione",
+                            fontSize = 10.sp,
+                            color = when {
+                                diffPesoMedioPercentuale == null -> Color.Gray
+                                diffPesoMedioPercentuale >= 0 -> Color(0xFF4CAF50)
+                                else -> Color(0xFFF44336)
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Card(
+                    modifier = Modifier.weight(1f),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Ripetizioni settimanali", fontSize = 11.sp, color = Color.Gray)
+                        Text(ripetizioniValideSettimana.toString(), fontSize = 20.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
+                        val segno = if (differenzaRipetizioniSettimanale > 0) "+" else ""
+                        Text(
+                            "$segno$differenzaRipetizioniSettimanale vs prec.",
+                            fontSize = 10.sp,
+                            color = when {
+                                differenzaRipetizioniSettimanale >= 0 -> Color(0xFF4CAF50)
+                                else -> Color(0xFFF44336)
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }

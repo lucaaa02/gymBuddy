@@ -67,17 +67,18 @@ fun SchermataEsecuzioneAllenamento(
             addAll(TimerPersonalizzatiStore.carica(context, FirebaseManager.chiaveUtente(nomeUtente)))
         }
     }
-    val pesiSetMap = remember(scheda.idScheda) {
+    val pesiSetMap = remember(idAllenamento, scheda.idScheda) {
         mutableStateMapOf<String, String>().apply { putAll(pesiDigitatiIniziali) }
     }
-    val repsSetMap = remember(scheda.idScheda) {
+    val repsSetMap = remember(idAllenamento, scheda.idScheda) {
         mutableStateMapOf<String, String>().apply { putAll(ripetizioniDigitateIniziali) }
     }
 
     var ultimiLogMap by remember { mutableStateOf<Map<String, EsercizioAllenamentoStorico>>(emptyMap()) }
-    var serieInizializzateDaStorico by remember(scheda.idScheda) { mutableStateOf(riprendeBozza) }
+    var serieInizializzateDaStorico by remember(idAllenamento, scheda.idScheda) { mutableStateOf(riprendeBozza) }
 
     var mostraCustomTimerDialog by remember { mutableStateOf(false) }
+    var mostraConfermaCompletamento by remember { mutableStateOf(false) }
     var inputSecondiCustom by remember { mutableStateOf("90") }
     var mostraConfermaAnnullaDialog by remember { mutableStateOf(false) }
 
@@ -133,9 +134,20 @@ fun SchermataEsecuzioneAllenamento(
                     val serieAggiornate = (0 until numeroSerie).map { serieIndex ->
                         val attuale = serieAttuali.getOrNull(serieIndex)
                         val precedente = seriePrecedenti.getOrNull(serieIndex)
+                        if (precedente != null) {
+                            val setKey = "${index}_$serieIndex"
+                            if (pesiSetMap[setKey].isNullOrBlank()) {
+                                pesiSetMap[setKey] = precedente.pesoKg.toString()
+                            }
+                            if (repsSetMap[setKey].isNullOrBlank()) {
+                                repsSetMap[setKey] = precedente.reps.toString()
+                            }
+                        }
                         when {
                             attuale != null && precedente != null -> attuale.copy(
                                 numeroSerie = serieIndex + 1,
+                                pesoKg = precedente.pesoKg,
+                                reps = precedente.reps,
                                 tipo = precedente.tipo
                             )
                             attuale != null -> attuale.copy(numeroSerie = serieIndex + 1)
@@ -216,16 +228,6 @@ fun SchermataEsecuzioneAllenamento(
                         }
 
                         IconButton(
-                            onClick = { onMinimizza() },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Text("📥", fontSize = 18.sp)
-                        }
-
-                        IconButton(
                             onClick = { mostraConfermaAnnullaDialog = true },
                             modifier = Modifier
                                 .size(38.dp)
@@ -289,17 +291,6 @@ fun SchermataEsecuzioneAllenamento(
                     }
                 }
 
-                TextButton(
-                    onClick = { mostraDialogData = true },
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        text = "📅 Data: $dataSelezionataStr",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
             }
         }
 
@@ -723,44 +714,7 @@ fun SchermataEsecuzioneAllenamento(
                     return@Button
                 }
 
-                val listaFinale = dettagliList.map { ex ->
-                    if (ex.saltato) {
-                        ex.copy(pesoKg = 0.0, serieEseguite = 0, repsEseguite = 0, serieDettaglio = emptyList())
-                    } else {
-                        val serie = ex.getSerieEffettive()
-                            .filter { it.reps > 0 }
-                            .mapIndexed { index, dettaglio -> dettaglio.copy(numeroSerie = index + 1) }
-                        if (serie.isEmpty()) {
-                            return@map ex.copy(
-                                pesoKg = 0.0,
-                                serieEseguite = 0,
-                                repsEseguite = 0,
-                                saltato = true,
-                                serieDettaglio = emptyList()
-                            )
-                        }
-                        val pesoMax = serie.maxOfOrNull { it.pesoKg } ?: 0.0
-                        val repsMedie = if (serie.isNotEmpty()) (serie.sumOf { it.reps } / serie.size) else 0
-                        ex.copy(
-                            pesoKg = pesoMax,
-                            serieEseguite = serie.size,
-                            repsEseguite = repsMedie,
-                            serieDettaglio = serie
-                        )
-                    }
-                }
-
-                val allenamentoCompletato = AllenamentoCompletato(
-                    id = idAllenamento,
-                    nomeUtente = nomeUtente,
-                    titoloScheda = scheda.titoloScheda,
-                    data = dataSelezionataStr,
-                    durataSecondi = secondiTrascorsi,
-                    dettagliEsercizi = listaFinale,
-                    completatoAlle = System.currentTimeMillis()
-                )
-                FirebaseManager.salvaAllenamentoEseguito(allenamentoCompletato)
-                onTerminato()
+                mostraConfermaCompletamento = true
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -770,6 +724,58 @@ fun SchermataEsecuzioneAllenamento(
         ) {
             Text("COMPLETA E CONDIVIDI 🚀", fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.Black)
         }
+    }
+
+    if (mostraConfermaCompletamento) {
+        AlertDialog(
+            onDismissRequest = { mostraConfermaCompletamento = false },
+            title = { Text("Concludere l’allenamento?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("L’allenamento verrà salvato e condiviso nel feed.")
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { mostraDialogData = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("📅 Data allenamento: $dataSelezionataStr", color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    mostraConfermaCompletamento = false
+                    val listaFinale = dettagliList.map { ex ->
+                        if (ex.saltato) {
+                            ex.copy(pesoKg = 0.0, serieEseguite = 0, repsEseguite = 0, serieDettaglio = emptyList())
+                        } else {
+                            val serie = ex.getSerieEffettive()
+                                .filter { it.reps > 0 }
+                                .mapIndexed { index, dettaglio -> dettaglio.copy(numeroSerie = index + 1) }
+                            if (serie.isEmpty()) {
+                                ex.copy(pesoKg = 0.0, serieEseguite = 0, repsEseguite = 0, saltato = true, serieDettaglio = emptyList())
+                            } else {
+                                val pesoMax = serie.maxOfOrNull { it.pesoKg } ?: 0.0
+                                val repsMedie = serie.sumOf { it.reps } / serie.size
+                                ex.copy(pesoKg = pesoMax, serieEseguite = serie.size, repsEseguite = repsMedie, serieDettaglio = serie)
+                            }
+                        }
+                    }
+                    FirebaseManager.salvaAllenamentoEseguito(
+                        AllenamentoCompletato(
+                            id = idAllenamento,
+                            nomeUtente = nomeUtente,
+                            titoloScheda = scheda.titoloScheda,
+                            data = dataSelezionataStr,
+                            durataSecondi = secondiTrascorsi,
+                            dettagliEsercizi = listaFinale,
+                            completatoAlle = System.currentTimeMillis()
+                        )
+                    )
+                    onTerminato()
+                }) { Text("CONCLUDI") }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostraConfermaCompletamento = false }) { Text("CONTINUA ALLENAMENTO") }
+            }
+        )
     }
 
     // DIALOG SCELTA DATA DELL'ALLENAMENTO

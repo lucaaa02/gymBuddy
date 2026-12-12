@@ -115,6 +115,32 @@ object FirebaseManager {
         }
     }
 
+    fun eliminaEsercizioCatalogo(id: String, onResult: (Boolean) -> Unit = {}) {
+        if (id.isBlank()) {
+            onResult(false)
+            return
+        }
+        db.getReference("esercizi_db").child(id).removeValue()
+            .addOnSuccessListener { onResult(true) }
+            .addOnFailureListener { onResult(false) }
+    }
+
+    fun caricaSchedeConEsercizio(esercizio: EsercizioCatalogo, onResult: (List<SchedaAllenamento>) -> Unit) {
+        db.getReference("schede_utenti").get()
+            .addOnSuccessListener { snapshot ->
+                val schede = snapshot.children.mapNotNull { it.getValue(SchedaAllenamento::class.java) }
+                    .filter { scheda ->
+                        scheda.esercizi.any { inScheda ->
+                            (esercizio.id.isNotBlank() && inScheda.idEsercizio == esercizio.id) ||
+                                inScheda.nomeEsercizio.equals(esercizio.nome, ignoreCase = true)
+                        }
+                    }
+                    .sortedWith(compareBy<SchedaAllenamento> { it.nomeUtente.lowercase() }.thenBy { it.titoloScheda.lowercase() })
+                onResult(schede)
+            }
+            .addOnFailureListener { onResult(emptyList()) }
+    }
+
     fun ascoltaCatalogoEsercizi(onUpdate: (List<EsercizioCatalogo>) -> Unit) {
         db.getReference("esercizi_db").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
@@ -156,6 +182,14 @@ object FirebaseManager {
             }
             override fun onCancelled(error: DatabaseError) {}
         })
+    }
+
+    fun caricaTutteLeSchede(onResult: (List<SchedaAllenamento>) -> Unit) {
+        db.getReference("schede_utenti").get()
+            .addOnSuccessListener { snapshot ->
+                onResult(snapshot.children.mapNotNull { it.getValue(SchedaAllenamento::class.java) })
+            }
+            .addOnFailureListener { onResult(emptyList()) }
     }
 
     fun salvaAllenamentoEseguito(log: AllenamentoCompletato) {
